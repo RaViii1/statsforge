@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import SvgIcon from "@/components/SvgIcon";
 import { getCostColor, TFTSet, getTraitIconUrl } from "@/lib/tft/champions";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 
 interface ChampionListProps {
   initialChampions: any[];
@@ -72,6 +73,8 @@ export default function ChampionList({ initialChampions, sets }: ChampionListPro
     return matchesSearch && matchesSet;
   });
 
+  const { visibleItems, sentinelRef, isLoadingMore, hasMore, reset } = useInfiniteScroll(filtered);
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
@@ -81,7 +84,7 @@ export default function ChampionList({ initialChampions, sets }: ChampionListPro
             type="text"
             placeholder="Search units..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { setSearchTerm(e.target.value); reset(); }}
             className="w-full bg-zinc-900/60 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:bg-zinc-900/80 transition-all"
           />
         </div>
@@ -95,6 +98,7 @@ export default function ChampionList({ initialChampions, sets }: ChampionListPro
               } else {
                 setSelectedSetId(parseInt(value));
               }
+              reset();
             }}
             className="bg-zinc-900/60 rounded-xl px-3 py-2.5 text-xs text-zinc-400 focus:outline-none focus:ring-2 focus:ring-orange-500/30 transition-all"
           >
@@ -110,7 +114,7 @@ export default function ChampionList({ initialChampions, sets }: ChampionListPro
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        {filtered.map((champ) => {
+        {visibleItems.map((champ) => {
           const costColor = getCostColor(champ.cost);
           const imageUrl = champ.image_path 
             ? champ.image_path.startsWith('http') 
@@ -303,6 +307,17 @@ export default function ChampionList({ initialChampions, sets }: ChampionListPro
           );
         })}
       </div>
+
+      {hasMore && (
+        <div ref={sentinelRef} className="flex items-center justify-center py-4">
+          {isLoadingMore && (
+            <div className="w-5 h-5 border-2 border-zinc-700 border-t-orange-500 rounded-full animate-spin" />
+          )}
+        </div>
+      )}
+      {!hasMore && filtered.length > 8 && (
+        <p className="text-center text-[10px] text-zinc-700 pt-2">All results loaded</p>
+      )}
     </div>
   );
 }

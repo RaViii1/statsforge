@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { TFTSet } from "@/lib/tft/champions";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 
 interface SetsListProps {
   initialSets: TFTSet[];
@@ -61,6 +62,8 @@ export default function SetsList({ initialSets }: SetsListProps) {
     i.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const { visibleItems, sentinelRef, isLoadingMore, hasMore, reset } = useInfiniteScroll(filtered);
+
   const getSetBannerUrl = (imagePath: string | null | undefined): string | null => {
     if (!imagePath) return null;
     if (imagePath.startsWith('http')) return imagePath;
@@ -79,7 +82,7 @@ export default function SetsList({ initialSets }: SetsListProps) {
             type="text"
             placeholder="Search sets..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { setSearchTerm(e.target.value); reset(); }}
             className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-10 pr-4 py-2 text-sm text-white focus:ring-2 focus:ring-orange-500/50 outline-none"
           />
           <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -87,7 +90,7 @@ export default function SetsList({ initialSets }: SetsListProps) {
       </div>
 
       <div className="space-y-4">
-        {filtered?.map((set) => {
+        {visibleItems?.map((set) => {
           const bannerUrl = getSetBannerUrl(set.image_path);
           return (
             <div
@@ -191,7 +194,7 @@ export default function SetsList({ initialSets }: SetsListProps) {
                     </button>
                     <button 
                       onClick={() => setConfirmDelete(String(set.id))}
-                      className="p-2.5 bg-zinc-800/50 backdrop-blur-sm text-zinc-400 hover:bg-red-500/20 hover:text-red-400 rounded-lg transition-all border border-zinc-700/30"
+                      className="p-2.5 bg-zinc-800/50 backdrop-blur-sm text-zinc-400 hover:text-red-400 hover:bg-red-500/20 rounded-lg transition-all border border-zinc-700/30"
                       title="Delete"
                     >
                       <Trash2 className="w-5 h-5" />
@@ -202,6 +205,17 @@ export default function SetsList({ initialSets }: SetsListProps) {
             </div>
           );
         })}
+
+        {hasMore && (
+          <div ref={sentinelRef} className="flex items-center justify-center py-4">
+            {isLoadingMore && (
+              <div className="w-5 h-5 border-2 border-zinc-700 border-t-orange-500 rounded-full animate-spin" />
+            )}
+          </div>
+        )}
+        {!hasMore && filtered.length > 8 && (
+          <p className="text-center text-[10px] text-zinc-700 pt-2">All results loaded</p>
+        )}
 
         {filtered.length === 0 && (
           <div className="text-center py-20 bg-zinc-900/50 rounded-3xl border border-dashed border-zinc-800">

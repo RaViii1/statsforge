@@ -183,8 +183,8 @@ export default function SetUnitsPage() {
       try {
         setLoading(true);
         const [champsRes, traitsRes] = await Promise.all([
-          fetch(`/api/tft/champions?set_id=${currentSetData.id}`),
-          fetch(`/api/tft/traits?set_id=${currentSetData.id}`),
+          fetch(`/api/tft/champions?set_number=${currentSetData.set_number}`),
+          fetch(`/api/tft/traits?set_number=${currentSetData.set_number}`),
         ]);
         if (champsRes.ok) setChampions(await champsRes.json());
         if (traitsRes.ok) setAllTraits(await traitsRes.json());

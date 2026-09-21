@@ -7,9 +7,21 @@ export async function GET(request: Request) {
   // Parse query parameters
   const { searchParams } = new URL(request.url);
   const setIdParam = searchParams.get("set_id");
+  const setNumberParam = searchParams.get("set_number");
 
   let targetSetId: number | null = null;
-  if (setIdParam) {
+  if (setNumberParam) {
+    const { data: setData, error: setError } = await supabase
+      .from("tft_sets")
+      .select("id")
+      .eq("set_number", parseInt(setNumberParam, 10))
+      .limit(1);
+
+    if (setError || !setData?.length) {
+      return NextResponse.json({ error: "Set not found" }, { status: 404 });
+    }
+    targetSetId = setData[0].id;
+  } else if (setIdParam) {
     targetSetId = parseInt(setIdParam, 10);
   }
 

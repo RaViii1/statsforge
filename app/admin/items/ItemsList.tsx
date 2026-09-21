@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { TFTItem, getItemImageUrl } from "@/lib/tft/itemstft";
 import SvgIcon from "@/components/SvgIcon";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 
 interface ItemListProps {
   initialItems: any[];
@@ -35,6 +36,8 @@ export default function ItemList({ initialItems, sets = [] }: ItemListProps) {
 
     return matchesSearch && matchesSet;
   });
+
+  const { visibleItems, sentinelRef, isLoadingMore, hasMore, reset } = useInfiniteScroll(filtered);
 
   const handleDelete = async (id: string) => {
     if (!confirm(`Are you sure you want to delete this item?`)) return;
@@ -71,14 +74,14 @@ export default function ItemList({ initialItems, sets = [] }: ItemListProps) {
             type="text"
             placeholder="Search items..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { setSearchTerm(e.target.value); reset(); }}
             className="w-full bg-[#111112] border border-white/5 rounded-xl pl-9 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 transition-colors"
           />
         </div>
         {sets.length > 0 && (
           <select
             value={selectedSetId as any}
-            onChange={(e) => setSelectedSetId(e.target.value as any)}
+            onChange={(e) => { setSelectedSetId(e.target.value as any); reset(); }}
             className="bg-[#111112] border border-white/5 rounded-xl px-3 py-2.5 text-xs text-zinc-400 focus:outline-none focus:border-orange-500"
           >
             <option value="all">All Sets</option>
@@ -93,7 +96,7 @@ export default function ItemList({ initialItems, sets = [] }: ItemListProps) {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {filtered.map((item) => (
+        {visibleItems.map((item) => (
           <div key={item.id} className="bg-zinc-900 border border-zinc-800 p-4 rounded-3xl hover:border-zinc-700 transition-all group">
             <div className="flex items-start gap-4">
               <div className="relative shrink-0">
@@ -202,6 +205,17 @@ export default function ItemList({ initialItems, sets = [] }: ItemListProps) {
           </div>
         ))}
       </div>
+
+      {hasMore && (
+        <div ref={sentinelRef} className="flex items-center justify-center py-4">
+          {isLoadingMore && (
+            <div className="w-5 h-5 border-2 border-zinc-700 border-t-orange-500 rounded-full animate-spin" />
+          )}
+        </div>
+      )}
+      {!hasMore && filtered.length > 8 && (
+        <p className="text-center text-[10px] text-zinc-700 pt-2">All results loaded</p>
+      )}
     </div>
   );
 }

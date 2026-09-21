@@ -139,7 +139,7 @@ export default function TFTUnitsPage() {
   const [champions, setChampions] = useState<TFTChampion[]>([]);
   const [allTraits, setAllTraits] = useState<any[]>([]);
   const [activeSets, setActiveSets] = useState<any[]>([]);
-  const [selectedSetId, setSelectedSetId] = useState<number | null>(null);
+  const [selectedSetNumber, setSelectedSetNumber] = useState<number | null>(null);
   const [tooltip, setTooltip] = useState<TooltipState>({ visible: false, title: "", description: "", x: 0, y: 0 });
   const [loading, setLoading] = useState(true);
   const prefersReduced = useReducedMotion();
@@ -158,12 +158,12 @@ export default function TFTUnitsPage() {
         if (setsRes.ok) {
           const sets = await setsRes.json();
           setActiveSets(sets);
-          if (sets.length > 0 && !selectedSetId) {
-            setSelectedSetId(sets[0].id);
+          if (sets.length > 0 && selectedSetNumber === null) {
+            setSelectedSetNumber(sets[0].set_number);
           }
         }
-        const champsUrl = selectedSetId ? `/api/tft/champions?set_id=${selectedSetId}` : "/api/tft/champions";
-        const traitsUrl = selectedSetId ? `/api/tft/traits?set_id=${selectedSetId}` : "/api/tft/traits";
+        const champsUrl = selectedSetNumber ? `/api/tft/champions?set_number=${selectedSetNumber}` : "/api/tft/champions";
+        const traitsUrl = selectedSetNumber ? `/api/tft/traits?set_number=${selectedSetNumber}` : "/api/tft/traits";
         const [champsRes, traitsRes] = await Promise.all([
           fetch(champsUrl),
           fetch(traitsUrl),
@@ -177,7 +177,7 @@ export default function TFTUnitsPage() {
       }
     }
     fetchData();
-  }, [selectedSetId]);
+  }, [selectedSetNumber]);
 
   const filteredChampions = useMemo(() =>
     champions.filter((c) => {
@@ -236,7 +236,7 @@ export default function TFTUnitsPage() {
           visible={tooltip.visible && !!tooltip.champion}
           title={tooltip.title} description={tooltip.description}
           x={tooltip.x} y={tooltip.y}
-          champion={tooltip.champion} setNumber={selectedSetId || CurrentSetNumber}
+          champion={tooltip.champion} setNumber={selectedSetNumber || CurrentSetNumber}
         />
         <TraitTooltip
           visible={tooltip.visible && !!tooltip.trait}
@@ -257,7 +257,7 @@ export default function TFTUnitsPage() {
 
             <div className="flex items-end justify-between gap-6 flex-wrap">
               <div>
-                <p className="text-[10px] font-black text-orange-500 uppercase tracking-[0.3em] mb-1">Set {selectedSetId || CurrentSetNumber}</p>
+                <p className="text-[10px] font-black text-orange-500 uppercase tracking-[0.3em] mb-1">Set {selectedSetNumber || CurrentSetNumber}</p>
                 <h1 className="font-bebas text-7xl md:text-8xl leading-none text-white tracking-wide">UNITS</h1>
                 <p className="text-zinc-500 text-sm mt-2 max-w-md">
                   Every champion — costs, abilities, synergies, and optimal items.
@@ -287,7 +287,7 @@ export default function TFTUnitsPage() {
                   key={set.id}
                   href={`/tft/units/sets/S${set.set_number}`}
                   className={`px-4 py-2 text-xs font-black uppercase tracking-wider transition-colors border-b-2 ${
-                    selectedSetId === set.id
+                    selectedSetNumber === set.set_number
                       ? 'bg-transparent text-orange-500 border-orange-500 -mb-px pb-3'
                       : 'bg-transparent text-zinc-500 border-zinc-800 hover:text-zinc-300 hover:border-zinc-700'
                   }`}
@@ -473,7 +473,7 @@ export default function TFTUnitsPage() {
                               <ChampionCard
                                 key={champion.id}
                                 champion={champion}
-                                 setNumber={selectedSetId || CurrentSetNumber}
+                                 setNumber={selectedSetNumber || CurrentSetNumber}
                                 index={index}
                                 onShowTooltip={showTooltip}
                                 onHideTooltip={hideTooltip}

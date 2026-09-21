@@ -37,7 +37,7 @@ const STEPS = [
 
 type StepId = typeof STEPS[number]['id'];
 
-const CD_URL = "https://raw.communitydragon.org/16.10/cdragon/tft/en_us.json";
+const CD_URL = "https://raw.communitydragon.org/latest/cdragon/tft/en_us.json";
 
 export default function TraitImport({ sets }: TraitImportProps) {
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);

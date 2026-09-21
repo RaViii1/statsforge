@@ -12,6 +12,7 @@ import { UnitTooltip } from '@/components/tft/UnitTooltip';
 import { CustomTooltip, HexGrid } from '@/components/tft/planner';
 import { motion, useReducedMotion } from 'framer-motion';
 import {TooltipState} from '@/lib/tft/teamplanner-types';
+import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 interface AdminTeamCompCardProps {
   comp: TeamComp;
   expanded: boolean;
@@ -450,6 +451,8 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
     return hasUnits && matchesSearch && matchesSet && matchesTier && matchesDiff;
   });
 
+  const { visibleItems, sentinelRef, isLoadingMore, hasMore, reset } = useInfiniteScroll(filtered);
+
   return (
     <div className="space-y-4">
       {/* Filters - responsive 2-row on mobile, 1-row on desktop */}
@@ -461,7 +464,7 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
             type="text"
             placeholder="Search team comps..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { setSearchTerm(e.target.value); reset(); }}
             className="w-full bg-zinc-900 border border-white/5 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 outline-none transition-colors"
           />
         </div>
@@ -470,7 +473,7 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
         <div className="hidden lg:flex items-center gap-2 flex-wrap order-3 lg:order-2">
           <select
             value={setFilter}
-            onChange={(e) => setSetFilter(e.target.value)}
+            onChange={(e) => { setSetFilter(e.target.value); reset(); }}
             className="bg-zinc-900 border border-white/5 rounded-xl px-4 py-2.5 text-sm text-white focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 outline-none"
           >
             <option value="all">All Sets</option>
@@ -480,7 +483,7 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
           </select>
           <select
             value={tierFilter}
-            onChange={(e) => setTierFilter(e.target.value as MetaTier | 'all')}
+            onChange={(e) => { setTierFilter(e.target.value as MetaTier | 'all'); reset(); }}
             className="bg-zinc-900 border border-white/5 rounded-xl px-4 py-2.5 text-sm text-white focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 outline-none"
           >
             <option value="all">All Tiers</option>
@@ -490,7 +493,7 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
           </select>
           <select
             value={diffFilter}
-            onChange={(e) => setDiffFilter(e.target.value as DifficultyLevel | 'all')}
+            onChange={(e) => { setDiffFilter(e.target.value as DifficultyLevel | 'all'); reset(); }}
             className="bg-zinc-900 border border-white/5 rounded-xl px-4 py-2.5 text-sm text-white focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 outline-none"
           >
             <option value="all">All Difficulties</option>
@@ -513,7 +516,7 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
       <div className="flex lg:hidden flex-col gap-2">
         <select
           value={setFilter}
-          onChange={(e) => setSetFilter(e.target.value)}
+          onChange={(e) => { setSetFilter(e.target.value); reset(); }}
           className="w-full bg-zinc-900 border border-white/5 rounded-xl px-4 py-2.5 text-sm text-white focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 outline-none"
         >
           <option value="all">All Sets</option>
@@ -523,7 +526,7 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
         </select>
         <select
           value={tierFilter}
-          onChange={(e) => setTierFilter(e.target.value as MetaTier | 'all')}
+          onChange={(e) => { setTierFilter(e.target.value as MetaTier | 'all'); reset(); }}
           className="w-full bg-zinc-900 border border-white/5 rounded-xl px-4 py-2.5 text-sm text-white focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 outline-none"
         >
           <option value="all">All Tiers</option>
@@ -533,7 +536,7 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
         </select>
         <select
           value={diffFilter}
-          onChange={(e) => setDiffFilter(e.target.value as DifficultyLevel | 'all')}
+          onChange={(e) => { setDiffFilter(e.target.value as DifficultyLevel | 'all'); reset(); }}
           className="w-full bg-zinc-900 border border-white/5 rounded-xl px-4 py-2.5 text-sm text-white focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 outline-none"
         >
           <option value="all">All Difficulties</option>
@@ -545,7 +548,7 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
 
       {/* Cards */}
       <div className="space-y-4">
-        {filtered.map((comp) => {
+        {visibleItems.map((comp) => {
           const set = sets.find(s => s.id === comp.set_id);
           const canEdit = true;
 
@@ -563,6 +566,17 @@ export default function TeamCompsList({ initialComps, sets, champions, items, tr
             />
           );
         })}
+
+        {hasMore && (
+          <div ref={sentinelRef} className="flex items-center justify-center py-4">
+            {isLoadingMore && (
+              <div className="w-5 h-5 border-2 border-zinc-700 border-t-orange-500 rounded-full animate-spin" />
+            )}
+          </div>
+        )}
+        {!hasMore && filtered.length > 8 && (
+          <p className="text-center text-[10px] text-zinc-700 pt-2">All results loaded</p>
+        )}
 
         {filtered.length === 0 && (
           <div className="text-center py-16 bg-zinc-900/50 rounded-3xl border border-dashed border-zinc-800">

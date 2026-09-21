@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 
 type Augment = {
   id: number;
@@ -135,6 +136,18 @@ export default function AugmentsList() {
     ? [...filtered].sort((a, b) => b.id - a.id).slice(0, 20)
     : filtered;
 
+  const { visibleItems, sentinelRef, isLoadingMore, hasMore, reset } = useInfiniteScroll(sortedFiltered);
+
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    reset();
+  };
+
+  const handleGamemodeChange = (id: string) => {
+    setSelectedGamemode(id);
+    reset();
+  };
+
   if (isLoading) {
     return (
       <div className="space-y-2">
@@ -157,7 +170,7 @@ export default function AugmentsList() {
           </svg>
           <input
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => handleSearchChange(e.target.value)}
             placeholder="Search augments..."
             className="w-full bg-[#111112] border border-white/5 rounded-xl pl-9 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none focus:border-orange-500/30 focus:ring-1 focus:ring-orange-500/20 transition-colors"
           />
@@ -168,7 +181,7 @@ export default function AugmentsList() {
           {GAMEMODE_FILTERS.map(gm => (
             <button
               key={gm.id}
-              onClick={() => setSelectedGamemode(gm.id)}
+              onClick={() => handleGamemodeChange(gm.id)}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                 selectedGamemode === gm.id
                   ? 'bg-orange-500 text-white'
@@ -183,8 +196,8 @@ export default function AugmentsList() {
         {/* Count - on mobile after search, on desktop after filters */}
         <div className="flex-shrink-0 self-start lg:self-auto px-3 py-2 bg-[#111112] border border-white/5 rounded-xl order-2 lg:order-3">
           <span className="text-xs font-semibold text-zinc-500">
-            {sortedFiltered.length}
-            <span className="text-zinc-700 font-normal"> / {augments.length}</span>
+            {visibleItems.length}
+            <span className="text-zinc-700 font-normal"> / {sortedFiltered.length}</span>
           </span>
         </div>
       </div>
@@ -194,7 +207,7 @@ export default function AugmentsList() {
         {GAMEMODE_FILTERS.map(gm => (
           <button
             key={gm.id}
-            onClick={() => setSelectedGamemode(gm.id)}
+            onClick={() => handleGamemodeChange(gm.id)}
             className={`flex-1 px-2 py-2 text-xs font-medium rounded-lg transition-colors text-center ${
               selectedGamemode === gm.id
                 ? 'bg-orange-500 text-white'
@@ -223,7 +236,7 @@ export default function AugmentsList() {
         </div>
       ) : (
         <div className="space-y-2">
-          {sortedFiltered.map((augment) => {
+          {visibleItems.map((augment) => {
             const tier = getTier(augment.tier);
             const gamemodes = getGamemodes(augment.gamemode);
             const tierStyle = tier !== null && TIER_STYLES[tier] ? TIER_STYLES[tier] : FALLBACK_TIER;
@@ -262,27 +275,27 @@ export default function AugmentsList() {
 
                 {/* Info */}
                  <div className="flex-1 min-w-0">
-                   <div className="flex items-center gap-2 flex-wrap mb-1">
-                     <span className="text-white text-sm font-semibold">{augment.name}</span>
-                     {tier !== null && (
-                       <span className={`text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md border ${tierStyle.badge}`}>
-                         {TIER_LABELS[tier] || tier}
-                       </span>
-                     )}
-                     {gamemodes.map(gm => (
-                       <span
-                         key={gm}
-                         className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md border bg-orange-500/10 text-orange-400 border-orange-500/20"
-                       >
-                         {gm}
-                       </span>
-                     ))}
-                   </div>
-                  {augment.description ? (
-                    <p className="text-zinc-600 text-xs leading-relaxed line-clamp-2 break-words">{augment.description}</p>
-                  ) : (
-                    <p className="text-zinc-800 text-xs italic">No description</p>
-                  )}
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <span className="text-white text-sm font-semibold">{augment.name}</span>
+                    {tier !== null && (
+                      <span className={`text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md border ${tierStyle.badge}`}>
+                        {TIER_LABELS[tier] || tier}
+                      </span>
+                    )}
+                    {gamemodes.map(gm => (
+                      <span
+                        key={gm}
+                        className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md border bg-orange-500/10 text-orange-400 border-orange-500/20"
+                      >
+                        {gm}
+                      </span>
+                    ))}
+                  </div>
+                   {augment.description ? (
+                     <p className="text-zinc-600 text-xs leading-relaxed line-clamp-2 break-words">{augment.description}</p>
+                   ) : (
+                     <p className="text-zinc-800 text-xs italic">No description</p>
+                   )}
                 </div>
 
                 {/* Actions */}
@@ -309,6 +322,16 @@ export default function AugmentsList() {
               </div>
             );
           })}
+          {hasMore && (
+            <div ref={sentinelRef} className="flex items-center justify-center py-4">
+              {isLoadingMore && (
+                <div className="w-5 h-5 border-2 border-zinc-700 border-t-orange-500 rounded-full animate-spin" />
+              )}
+            </div>
+          )}
+          {!hasMore && sortedFiltered.length > 8 && (
+            <p className="text-center text-[10px] text-zinc-700 pt-2">All results loaded</p>
+          )}
         </div>
       )}
     </div>

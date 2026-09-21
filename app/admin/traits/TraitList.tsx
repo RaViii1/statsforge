@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { TFTTrait, getTraitIconUrl } from "@/lib/tft/champions";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 
 interface TraitListProps {
   initialTraits: any[];
@@ -40,6 +41,8 @@ export default function TraitList({ initialTraits, sets = [] }: TraitListProps) 
 
     return matchesSearch && matchesSet;
   });
+
+  const { visibleItems, sentinelRef, isLoadingMore, hasMore, reset } = useInfiniteScroll(filtered);
 
   const handleDelete = async (id: string) => {
     if (!confirm(`Are you sure you want to delete this trait?`)) return;
@@ -99,14 +102,14 @@ export default function TraitList({ initialTraits, sets = [] }: TraitListProps) 
             type="text"
             placeholder="Search traits..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { setSearchTerm(e.target.value); reset(); }}
             className="w-full bg-zinc-900/60 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:bg-zinc-900/80 transition-all"
           />
         </div>
         {sets.length > 0 && (
           <select
             value={selectedSetId as any}
-            onChange={(e) => setSelectedSetId(e.target.value as any)}
+            onChange={(e) => { setSelectedSetId(e.target.value as any); reset(); }}
             className="bg-zinc-900/60 rounded-xl px-3 py-2.5 text-xs text-zinc-400 focus:outline-none focus:ring-2 focus:ring-orange-500/30 transition-all"
           >
             <option value="all">All Sets</option>
@@ -121,7 +124,7 @@ export default function TraitList({ initialTraits, sets = [] }: TraitListProps) 
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        {filtered.map((trait) => {
+        {visibleItems.map((trait) => {
           const iconUrl = trait.icon_path 
             ? trait.icon_path.startsWith('http') 
               ? trait.icon_path 
@@ -262,6 +265,17 @@ export default function TraitList({ initialTraits, sets = [] }: TraitListProps) 
           );
         })}
       </div>
+
+      {hasMore && (
+        <div ref={sentinelRef} className="flex items-center justify-center py-4">
+          {isLoadingMore && (
+            <div className="w-5 h-5 border-2 border-zinc-700 border-t-orange-500 rounded-full animate-spin" />
+          )}
+        </div>
+      )}
+      {!hasMore && filtered.length > 8 && (
+        <p className="text-center text-[10px] text-zinc-700 pt-2">All results loaded</p>
+      )}
     </div>
   );
 }

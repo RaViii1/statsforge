@@ -45,7 +45,7 @@ interface ChampionImportProps {
   sets: (TFTSet & { id: number })[];
 }
 
-const CD_URL = "https://raw.communitydragon.org/16.10/cdragon/tft/en_us.json";
+const CD_URL = "https://raw.communitydragon.org/latest/cdragon/tft/en_us.json";
 
 const STEPS = [
   { id: 'source', label: 'Load Source', icon: FileJson },

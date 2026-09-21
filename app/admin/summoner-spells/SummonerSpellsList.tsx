@@ -1,6 +1,6 @@
 'use client';
 
-import { Trash2, Edit2, Search, Zap, ChevronLeft, ChevronRight } from "lucide-react";
+import { Trash2, Edit2, Search, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -8,19 +8,17 @@ import {
   SummonerSpell,
   getSummonerSpellIconUrl
 } from "@/lib/summoner-spell";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 
 interface SummonerSpellsListProps {
   initialSpells?: SummonerSpell[];
 }
-
-const SPELLS_PER_PAGE = 20;
 
 export default function SummonerSpellsList({ initialSpells = [] }: SummonerSpellsListProps) {
   const router = useRouter();
   const [spells, setSpells] = useState<SummonerSpell[]>(initialSpells);
   const [searchTerm, setSearchTerm] = useState("");
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
 
   const loadSpells = useCallback(async () => {
     try {
@@ -42,9 +40,13 @@ export default function SummonerSpellsList({ initialSpells = [] }: SummonerSpell
     }
   }, [initialSpells, loadSpells]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm]);
+  const filtered = spells.filter(
+    (s) =>
+      s.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      String(s.id).toLowerCase().includes(searchTerm)
+  );
+
+  const { visibleItems, sentinelRef, isLoadingMore, hasMore, reset } = useInfiniteScroll(filtered);
 
   const handleDelete = async (id: string) => {
     if (!confirm(`Are you sure you want to delete this summoner spell?`)) return;
@@ -72,22 +74,6 @@ export default function SummonerSpellsList({ initialSpells = [] }: SummonerSpell
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const filtered = spells.filter(
-    (s) =>
-      s.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      String(s.id).toLowerCase().includes(searchTerm)
-  );
-
-  const totalPages = Math.ceil(filtered.length / SPELLS_PER_PAGE);
-  const startIndex = (currentPage - 1) * SPELLS_PER_PAGE;
-  const paginatedSpells = filtered.slice(startIndex, startIndex + SPELLS_PER_PAGE);
-
-  const goToPage = (page: number) => {
-    if (page >= 1 && page <= totalPages) {
-      setCurrentPage(page);
-    }
-  };
-
   return (
     <div className="space-y-5">
       {/* Header + Search */}
@@ -98,7 +84,7 @@ export default function SummonerSpellsList({ initialSpells = [] }: SummonerSpell
             type="text"
             placeholder="Search by name or Riot ID…"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { setSearchTerm(e.target.value); reset(); }}
             className="w-full bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.12] focus:border-orange-500/50 focus:ring-0 focus:outline-none rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-600 transition-colors"
           />
           {searchTerm && (
@@ -122,7 +108,7 @@ export default function SummonerSpellsList({ initialSpells = [] }: SummonerSpell
       {filtered.length > 0 ? (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {paginatedSpells.map((spell) => (
+            {visibleItems.map((spell) => (
               <div
                 key={spell.id}
                 className="group relative bg-white/[0.03] hover:bg-white/[0.055] border border-white/[0.07] hover:border-orange-500/25 rounded-2xl p-4 transition-all duration-200"
@@ -217,57 +203,15 @@ export default function SummonerSpellsList({ initialSpells = [] }: SummonerSpell
             ))}
           </div>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between pt-4 border-t border-white/[0.06]">
-              <div className="text-xs text-zinc-500">
-                Showing {startIndex + 1} to {Math.min(startIndex + SPELLS_PER_PAGE, filtered.length)} of {filtered.length} spells
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => goToPage(currentPage - 1)}
-                  disabled={currentPage === 1}
-                  className="p-2 rounded-lg bg-zinc-900/40 hover:bg-zinc-900/60 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
-                >
-                  <ChevronLeft className="w-4 h-4 text-zinc-300" />
-                </button>
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                    let pageNum;
-                    if (totalPages <= 5) {
-                      pageNum = i + 1;
-                    } else if (currentPage <= 3) {
-                      pageNum = i + 1;
-                    } else if (currentPage >= totalPages - 2) {
-                      pageNum = totalPages - 4 + i;
-                    } else {
-                      pageNum = currentPage - 2 + i;
-                    }
-
-                    return (
-                      <button
-                        key={pageNum}
-                        onClick={() => goToPage(pageNum)}
-                        className={`min-w-8 h-8 px-2 rounded-lg text-sm font-medium transition-all ${
-                          currentPage === pageNum
-                            ? 'bg-orange-500 text-white'
-                            : 'bg-zinc-900/40 text-zinc-400 hover:bg-zinc-900/60 hover:text-white'
-                        }`}
-                      >
-                        {pageNum}
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  onClick={() => goToPage(currentPage + 1)}
-                  disabled={currentPage === totalPages}
-                  className="p-2 rounded-lg bg-zinc-900/40 hover:bg-zinc-900/60 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
-                >
-                  <ChevronRight className="w-4 h-4 text-zinc-300" />
-                </button>
-              </div>
+          {hasMore && (
+            <div ref={sentinelRef} className="flex items-center justify-center py-4">
+              {isLoadingMore && (
+                <div className="w-5 h-5 border-2 border-zinc-700 border-t-orange-500 rounded-full animate-spin" />
+              )}
             </div>
+          )}
+          {!hasMore && filtered.length > 8 && (
+            <p className="text-center text-[10px] text-zinc-700 pt-2">All results loaded</p>
           )}
         </>
       ) : (

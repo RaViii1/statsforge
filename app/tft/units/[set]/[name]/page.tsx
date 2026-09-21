@@ -131,7 +131,7 @@ export default function UnitDetailPage({ params }: { params: Promise<{ set: stri
         const [champRes, allChampsRes, itemsRes, traitsRes] = await Promise.all([
           fetch(`/api/tft/champions?name=${unitName}&set_number=${setNumber}`),
           fetch(`/api/tft/champions?set_number=${setNumber}`),
-          fetch(`/api/tft/items`),
+          fetch(`/api/tft/items?set_number=${setNumber}`),
           fetch(`/api/tft/traits?set_number=${setNumber}`)
         ]);
         if (champRes.ok) setChampion(await champRes.json());
