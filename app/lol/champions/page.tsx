@@ -43,7 +43,8 @@ function championHref(name: string, role: string) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "");
-  return `/lol/champions/${slug}/build/${role.toLowerCase()}`;
+  const roleSlug = role.toUpperCase() === "MIDDLE" ? "mid" : role.toLowerCase();
+  return `/lol/champions/${slug}/build/${roleSlug}`;
 }
 
 export default function ChampionsPage() {
@@ -230,7 +231,7 @@ export default function ChampionsPage() {
 
                         <div className="shrink-0">
                           <span className="px-2.5 py-1 bg-zinc-800/60 border border-zinc-700/50 rounded text-[10px] font-black uppercase tracking-widest text-zinc-300">
-                            {champion.role}
+{champion.role === "MIDDLE" ? "MID" : champion.role}
                           </span>
                         </div>
 

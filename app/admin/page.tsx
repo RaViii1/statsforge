@@ -16,6 +16,13 @@ export default async function AdminDashboard() {
   const { data: activeSets } = await supabase.from("tft_sets").select("set_number, name").eq("is_active", true).order("set_number", { ascending: false });
   const { data: users } = await supabase.from("profiles").select("*").order("updated_at", { ascending: false });
 
+  const lolTables = ['lol_champions','lol_items','lol_players','lol_matches','lol_match_participants','lol_champion_stats','lol_champion_builds','lol_player_match_history'];
+  const lolCounts: Record<string, number> = {};
+  for (const t of lolTables) {
+    const { count } = await supabase.from(t).select('*', { count: 'exact', head: true });
+    lolCounts[t] = count ?? 0;
+  }
+
   const overview = (
     <div className="space-y-10">
       {/* Hero Banner */}
@@ -312,16 +319,25 @@ export default async function AdminDashboard() {
               bgColor: 'bg-amber-500/10',
               borderColor: 'border-amber-500/20',
             },
-            {
-              title: 'Champions',
-              description: 'Add or edit champion data and abilities',
-              href: '/admin/champions-lol',
-              icon: Swords,
-              color: 'text-orange-400',
-              bgColor: 'bg-orange-500/10',
-              borderColor: 'border-orange-500/20',
-            },
-          ].map((link) => (
+              {
+               title: 'Champions',
+               description: 'Add or edit champion data and abilities',
+               href: '/admin/champions-lol',
+               icon: Swords,
+               color: 'text-orange-400',
+               bgColor: 'bg-orange-500/10',
+               borderColor: 'border-orange-500/20',
+             },
+             {
+               title: 'LoL Stats Monitor',
+               description: 'Monitor ingestion, partitions and aggregated stats',
+               href: '/admin/lol-stats',
+               icon: Activity,
+               color: 'text-emerald-400',
+               bgColor: 'bg-emerald-500/10',
+               borderColor: 'border-emerald-500/20',
+             },
+           ].map((link) => (
             <Link
               key={link.href}
               href={link.href}

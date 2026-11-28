@@ -161,7 +161,7 @@ export const CHAMPION_ID_TO_NAME: Record<number, string> = {
   875: "Sett",
   876: "Lillia",
   887: "Gwen",
-  888: "Renata",
+  888: "Renata Glasc",
   893: "Aurora",
   895: "Nilah",
   897: "KSante",
@@ -180,9 +180,17 @@ export function getChampionNameById(championId: number): string {
   return CHAMPION_ID_TO_NAME[championId] || `Champion${championId}`;
 }
 
-export function getChampionIdByName(championName: string): number | null {
+const CHAMPION_ALIASES: Record<string, number> = {
+  renataglasc: 888,
+  renata: 888,
+};
+
+export function getChampionIdByName(championName: string | undefined | null): number | null {
+  if (!championName) return null;
+  const normalized = championName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (CHAMPION_ALIASES[normalized]) return CHAMPION_ALIASES[normalized];
   const entry = Object.entries(CHAMPION_ID_TO_NAME).find(
-    ([, name]) => name.toLowerCase() === championName.toLowerCase()
+    ([, name]) => name.toLowerCase().replace(/[^a-z0-9]/g, '') === normalized
   );
   return entry ? parseInt(entry[0], 10) : null;
 }

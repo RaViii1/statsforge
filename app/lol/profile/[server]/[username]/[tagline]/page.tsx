@@ -43,6 +43,9 @@ export default function ProfilePage() {
   const [runesData, setRunesData] = useState<{ runes: any[]; trees: any[] }>({ runes: [], trees: [] });
   const [runesLoading, setRunesLoading] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [lastIngestAt, setLastIngestAt] = useState<number | null>(null);
+  const INGEST_COOLDOWN_MS = 60_000;
 
   // Fetch runes data once on mount
   useEffect(() => {
@@ -229,6 +232,46 @@ export default function ProfilePage() {
     }
   };
 
+  const updateMatches = async (puuid: string, start: number, count: number, force = false) => {
+    const now = Date.now();
+    if (!force && lastIngestAt && now - lastIngestAt < INGEST_COOLDOWN_MS) {
+      const remaining = Math.ceil((INGEST_COOLDOWN_MS - (now - lastIngestAt)) / 1000);
+      console.log(`[ingest] cooldown active, try again in ${remaining}s`);
+      return;
+    }
+    if (isUpdating) return;
+    setIsUpdating(true);
+    setLastIngestAt(now);
+    try {
+      const res = await fetch(`/api/lol/matches/${server}/${puuid}/ingest?count=${count}&start=${start}`);
+      if (res.ok) {
+        const body = await res.json();
+        console.log(`[ingest] done ids=${body.ids?.length ?? 0} results=${body.results?.length ?? 0} error=${body.error ?? 'none'}`);
+        // Trigger aggregation after matches are saved
+        try {
+          const agg = await fetch(`/api/lol/stats/aggregate`, { method: 'POST' });
+          if (agg.ok) {
+            const aggBody = await agg.json();
+            console.log(`[aggregate] done championStats=${aggBody.championStats} matchups=${aggBody.matchups} builds=${aggBody.builds}`);
+          } else {
+            console.error(`[aggregate] failed status=${agg.status}`);
+          }
+        } catch (e) {
+          console.error("[aggregate] error:", e);
+        }
+        offsetRef.current = 0;
+        fetchMatchHistory(puuid, 0, 10, false);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        // console.error(`[ingest] failed status=${res.status} error=${errData.error ?? 'unknown'}`);
+      }
+    } catch (err) {
+      console.error("Failed to ingest matches:", err);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
   const loadMoreMatches = () => {
     if (summonerData && !loadingMore) {
       const currentOffset = offsetRef.current;
@@ -346,6 +389,37 @@ export default function ProfilePage() {
                 )}
               </button>
             </div>
+
+            {/* Update Matches Button with Cooldown */}
+            {summonerData && (
+              <div className="mb-6 flex items-center gap-3">
+                <button
+                  onClick={() => updateMatches(summonerData.puuid, 0, 20)}
+                  disabled={isUpdating || (!!lastIngestAt && Date.now() - lastIngestAt < INGEST_COOLDOWN_MS)}
+                  className={`px-6 py-3 font-semibold rounded-lg transition-all flex items-center gap-2 ${
+                    isUpdating || (lastIngestAt && Date.now() - lastIngestAt < INGEST_COOLDOWN_MS)
+                      ? "bg-zinc-800 text-zinc-500 cursor-not-allowed"
+                      : "bg-orange-600 hover:bg-orange-700 text-white"
+                  }`}
+                >
+                  {isUpdating ? (
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Updating…
+                    </span>
+                  ) : lastIngestAt && Date.now() - lastIngestAt < INGEST_COOLDOWN_MS ? (
+                    <span>
+                      Cooldown {Math.ceil((INGEST_COOLDOWN_MS - (Date.now() - lastIngestAt)) / 1000)}s
+                    </span>
+                  ) : (
+                    <span>Update Matches</span>
+                  )}
+                </button>
+                <span className="text-xs text-zinc-500">
+                  {lastIngestAt ? `Last Update: ${new Date(lastIngestAt).toLocaleTimeString()}` : "Never fetched"}
+                </span>
+              </div>
+            )}
 
             {/* Tab Content with Two-Column Layout */}
             {activeTab === "matches" && matchHistory && (

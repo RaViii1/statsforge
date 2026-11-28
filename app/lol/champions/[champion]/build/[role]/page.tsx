@@ -8,7 +8,7 @@ import { getRuneIconUrl, getTreeIconUrl, type Rune, type RuneTree } from "@/lib/
 import { slotsToGrid } from "@/lib/runes-utils";
 import { getSummonerSpellIconUrl } from "@/lib/summoner-spell";
 import { getChampionImage } from "@/lib/lol/lolfunctions";
-import { getChampionIdByName } from "@/lib/champion-data";
+import { getChampionIdByName, getChampionNameById, CHAMPION_ID_TO_NAME } from "@/lib/champion-data";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import LolBanner from "@/components/LolBaner";
@@ -101,6 +101,9 @@ interface BuildData {
     slots: { label: string; choices: ItemChoice[] }[];
   };
   matchups: Matchup[];
+  popularRunes?: any;
+  summonerSpellIds?: number[];
+  alternativeBuilds?: any[];
   roleQuest?: {
     blurb: string;
     totalPoints: number;
@@ -110,8 +113,8 @@ interface BuildData {
   };
 }
 
-const choice = (name: string, winRate: number, matches: number): ItemChoice => ({
-  item: { name },
+const choice = (name: string, winRate: number, matches: number, icon?: string): ItemChoice => ({
+  item: { name, icon },
   winRate,
   matches,
 });
@@ -126,24 +129,85 @@ const withChampionIcon = (matchup: Omit<Matchup, "icon">): Matchup => ({
   icon: getChampionImage(String(getChampionIdByName(matchup.name) ?? "")),
 });
 
-function getMockBuild(champion: string, roleId: string, rankId: string): BuildData {
-  const displayName = champion.charAt(0).toUpperCase() + champion.slice(1);
+async function fetchBuildData(championId: number, roleId: string, patch: string): Promise<BuildData> {
+  const roleMap: Record<string, string> = {
+    top: "TOP", jungle: "JUNGLE", mid: "MIDDLE", adc: "ADC", support: "SUPPORT",
+  };
+  const dbRole = roleMap[roleId] ?? "ALL";
+  const queueId = 420;
+  const tier = "ALL";
+
+  const [statsRes, buildsRes, matchupsRes, champRes, ddragonItemsRes, runesRes] = await Promise.all([
+    fetch(`/api/lol/champions/${championId}/stats?patch=${patch}&queue=420&tier=${tier}&role=${dbRole}`),
+    fetch(`/api/lol/champions/${championId}/builds?patch=${patch}&queue=420&tier=${tier}&role=${dbRole}`),
+    fetch(`/api/lol/champions/${championId}/matchups?patch=${patch}&queue=420&tier=${tier}&role=${dbRole}`),
+    fetch(`https://ddragon.leagueoflegends.com/cdn/${patch}/data/en_US/champion.json`),
+    fetch(`https://ddragon.leagueoflegends.com/cdn/${patch}/data/en_US/item.json`),
+    fetch(`/api/lol/champions/${championId}/runes?patch=${patch}&queue=420&tier=${tier}&role=${dbRole}`),
+  ]);
+
+  const stats = statsRes.ok ? await statsRes.json() : null;
+  const builds = buildsRes.ok ? await buildsRes.json() : [];
+  const matchups = matchupsRes.ok ? await matchupsRes.json() : [];
+  const champData = champRes.ok ? await champRes.json() : { data: {} };
+  const ddragonItems = ddragonItemsRes.ok ? await ddragonItemsRes.json() : { data: {} };
+  const runesData = runesRes.ok ? await runesRes.json() : null;
+  const itemMap = new Map<number, any>(
+    Object.entries(ddragonItems.data || {}).map(([id, it]: [string, any]) => [
+      Number(id),
+      { name: it.name, image_url: `https://ddragon.leagueoflegends.com/cdn/${patch}/img/item/${it.image.full}`, gold: it.gold?.total ?? 0, depth: it.depth ?? 0, tags: it.tags ?? [] },
+    ])
+  );
+
+  const champEntry = Object.values(champData.data as Record<string, any>).find(
+    (c: any) => parseInt(c.key, 10) === championId
+  );
+  const displayName = champEntry?.name || `Champion${championId}`;
+  const title = champEntry?.title || "";
+  const image = champEntry ? `https://ddragon.leagueoflegends.com/cdn/${patch}/img/champion/${champEntry.id}.png` : getChampionImage(String(championId));
+
   const roleLabel = ROLES.find((r) => r.id === roleId)?.label ?? roleId.toUpperCase();
-  const rankLabel = RANKS.find((r) => r.id === rankId)?.label ?? RANKS[0].label;
+
+  const bestBuild = (builds as any[])?.[0] || null;
+  const statRow = (stats as any) || {};
+
+  const itemBuild: number[] = bestBuild?.item_build || [];
+  const keystone = bestBuild?.keystone || 0;
+  const summonerSpells = bestBuild?.summoner_spells || runesData?.summoner_spells || [];
+
+  const allMatchups = (matchups as any[]) || [];
+  const toughest = allMatchups
+    .filter((m: any) => m.win_rate < 50)
+    .slice(0, 5)
+    .map((m: any) => withChampionIcon({
+      name: getChampionNameById(m.enemy_champion_id),
+      winRate: Number(m.win_rate || 0),
+      matches: m.games || 0,
+      type: "toughest" as const,
+    }));
+  const easy = allMatchups
+    .filter((m: any) => m.win_rate >= 50)
+    .slice(0, 5)
+    .map((m: any) => withChampionIcon({
+      name: getChampionNameById(m.enemy_champion_id),
+      winRate: Number(m.win_rate || 0),
+      matches: m.games || 0,
+      type: "easy" as const,
+    }));
 
   return {
     championName: displayName,
-    title: `${roleLabel} Build, ${rankLabel}`,
-    description: `Highest win rate ${displayName} ${roleLabel} build: runes, skill order, and items from ${rankLabel} matches this patch.`,
-    portrait: getChampionImage(String(getChampionIdByName(displayName) ?? "")),
-    splash: getSplashArtUrl(champion),
-    patch: "25.19",
-    tier: "S",
-    rank: "4 / 57",
-    winRate: 51.4,
-    pickRate: 8.2,
-    banRate: 12.7,
-    matches: 88214,
+    title: `${roleLabel} Build`,
+    description: `Real data from ${patch} patch. ${statRow.games || 0} games analyzed.`,
+    portrait: image,
+    splash: getSplashArtUrl(displayName),
+    patch,
+    tier: statRow.tier || tier,
+    rank: dbRole,
+    winRate: Number(statRow.win_rate || 0),
+    pickRate: Number(statRow.pick_rate || 0),
+    banRate: Number(statRow.ban_rate || 0),
+    matches: statRow.games || 0,
     abilities: [
       { key: "P", name: "Passive" },
       { key: "Q", name: "Ability Q" },
@@ -152,21 +216,21 @@ function getMockBuild(champion: string, roleId: string, rankId: string): BuildDa
       { key: "R", name: "Ultimate" },
     ],
     runes: {
-      winRate: 52.1,
-      matches: 52553,
-      primary: { tree: "Domination", keystones: [], rows: [] },
-      secondary: { tree: "Sorcery", rows: [] },
+      winRate: Number(statRow.win_rate || 0),
+      matches: statRow.games || 0,
+      primary: { tree: dbRole, keystones: [], rows: [] },
+      secondary: { tree: dbRole, rows: [] },
       shards: [],
     },
     summonerSpells: {
-      spells: [{ name: "Flash" }, { name: "Ignite" }],
-      winRate: 51.9,
-      matches: 92416,
+      spells: summonerSpells.map((s: number) => ({ name: String(s), icon: undefined })),
+      winRate: bestBuild?.win_rate ?? Number(statRow.win_rate || 0),
+      matches: (bestBuild?.games ?? statRow.games) || 0,
     },
     skills: {
       priority: ["Q", "E", "W"],
-      winRate: 54.5,
-      matches: 1735,
+      winRate: Number(statRow.avg_kda || 0) > 0 ? 50 : 0,
+      matches: statRow.games || 0,
       path: [
         { key: "Q", levels: [1, 5, 7, 8, 9] },
         { key: "W", levels: [2, 4, 10, 12, 13] },
@@ -176,70 +240,67 @@ function getMockBuild(champion: string, roleId: string, rankId: string): BuildDa
     },
     items: {
       starting: {
-        items: [{ name: "Doran's Ring" }, { name: "Health Potion" }],
-        winRate: 53.4,
-        matches: 10524,
-        note: "Best for most matchups",
+        items: itemBuild
+          .filter((id: number) => {
+            const it: any = itemMap.get(id);
+            const gold = it?.gold ?? 0;
+            return gold > 0 && gold <= 500;
+          })
+          .slice(0, 3)
+          .map((id: number) => {
+            const it: any = itemMap.get(id);
+            return { name: it?.name || `Item${id}`, icon: it?.image_url };
+          }),
+        winRate: bestBuild?.win_rate ?? Number(statRow.win_rate || 0),
+        matches: (bestBuild?.games ?? statRow.games) || 0,
+        note: "Most common starting items",
       },
       core: {
-        items: [{ name: "Core Item 1" }, { name: "Core Item 2" }, { name: "Core Item 3" }],
-        winRate: 55.1,
-        matches: 470,
+        items: itemBuild
+          .filter((id: number) => {
+            const it: any = itemMap.get(id);
+            const name = (it?.name || "").toLowerCase();
+            return !(name.includes("boots") || name.includes("treads") || name.includes("greaves") || name.includes("sabatons")) && (it?.gold ?? 0) >= 2000;
+          })
+          .slice(0, 3)
+          .map((id: number) => {
+            const it: any = itemMap.get(id);
+            return { name: it?.name || `Item${id}`, icon: it?.image_url };
+          }),
+        winRate: bestBuild?.win_rate ?? Number(statRow.win_rate || 0),
+        matches: (bestBuild?.games ?? statRow.games) || 0,
       },
-      boots: [choice("Sorcerer's Shoes", 53.8, 6120), choice("Ionian Boots", 52.4, 2210)],
+      boots: (() => {
+        const bootId = itemBuild.find((id: number) => {
+          const it: any = itemMap.get(id);
+          return (it?.name || "").toLowerCase().includes("boots") || (it?.name || "").toLowerCase().includes("treads") || (it?.name || "").toLowerCase().includes("greaves") || (it?.name || "").toLowerCase().includes("sabatons");
+        });
+        const it = bootId ? itemMap.get(bootId) : null;
+        return bootId
+          ? [choice(it?.name || `Item${bootId}`, bestBuild?.win_rate ?? Number(statRow.win_rate || 0), (bestBuild?.games ?? statRow.games) || 0, it?.image_url)]
+          : [];
+      })(),
       slots: [
         {
-          label: "Fourth item",
-          choices: [
-            choice("Fourth Item A", 56.4, 2286),
-            choice("Fourth Item B", 71.3, 310),
-            choice("Fourth Item C", 54.2, 198),
-          ],
-        },
-        {
-          label: "Fifth item",
-          choices: [
-            choice("Fifth Item A", 72.9, 203),
-            choice("Fifth Item B", 55.9, 951),
-            choice("Fifth Item C", 56.2, 338),
-          ],
-        },
-        {
-          label: "Sixth item",
-          choices: [
-            choice("Sixth Item A", 55.6, 270),
-            choice("Sixth Item B", 61.7, 81),
-            choice("Sixth Item C", 63.0, 54),
-          ],
+          label: "Situational",
+          choices: itemBuild
+            .filter((id: number) => {
+              const it: any = itemMap.get(id);
+              const name = (it?.name || "").toLowerCase();
+              return !(name.includes("boots") || name.includes("treads") || name.includes("greaves") || name.includes("sabatons")) && (it?.gold ?? 0) >= 1000 && (it?.gold ?? 0) < 2000;
+            })
+            .map((id: number) => {
+              const it: any = itemMap.get(id);
+              return choice(it?.name || `Item${id}`, bestBuild?.win_rate ?? Number(statRow.win_rate || 0), (bestBuild?.games ?? statRow.games) || 0, it?.image_url);
+            }),
         },
       ],
     },
-    matchups: [
-      withChampionIcon({ name: "Yasuo", winRate: 43.4, matches: 4812, type: "toughest" }),
-      withChampionIcon({ name: "Zed", winRate: 44.8, matches: 3971, type: "toughest" }),
-      withChampionIcon({ name: "Ahri", winRate: 45.1, matches: 5654, type: "toughest" }),
-      withChampionIcon({ name: "Garen", winRate: 46.0, matches: 1204, type: "toughest" }),
-      withChampionIcon({ name: "Katarina", winRate: 46.9, matches: 2188, type: "toughest" }),
-      withChampionIcon({ name: "Lux", winRate: 60.3, matches: 5502, type: "easy" }),
-      withChampionIcon({ name: "Yunara", winRate: 58.6, matches: 1503, type: "easy" }),
-      withChampionIcon({ name: "Vi", winRate: 57.2, matches: 2260, type: "easy" }),
-      withChampionIcon({ name: "Jinx", winRate: 56.4, matches: 987, type: "easy" }),
-      withChampionIcon({ name: "Caitlyn", winRate: 55.7, matches: 1341, type: "easy" }),
-    ],
-    roleQuest: {
-      blurb: `Extra power for the late game as ${displayName} in ${roleLabel}.`,
-      totalPoints: 1350,
-      points: [
-        { label: "Kills", value: 15 },
-        { label: "Minions", value: 1.5 },
-        { label: "Plates", value: 20 },
-        { label: "Towers", value: 25 },
-        { label: "Epic monsters", value: 30 },
-      ],
-      goalTime: "12:25",
-      reward:
-        "Completing this quest grants a flat amount of gold, increased gold from minions and champion takedowns, and an effective 7th item slot.",
-    },
+    matchups: [...toughest, ...easy],
+    popularRunes: runesData,
+    alternativeBuilds: (builds as any[]).slice(1, 4),
+    summonerSpellIds: summonerSpells,
+    roleQuest: undefined,
   };
 }
 
@@ -522,17 +583,24 @@ function RuneBookmarkTabs({
   onTabChange,
   keystone,
   firstItem,
+  builds,
+  patch,
+  runes,
 }: {
   activeTab: string;
   onTabChange: (tab: string) => void;
   keystone?: RuneOption;
   firstItem?: ItemRef;
+  builds?: any[];
+  patch?: string;
+  runes?: any[];
 }) {
   const tabs = [
     { id: "recommended", label: "Recommended" },
-    { id: "ad", label: "AD" },
-    { id: "onhit", label: "On Hit" },
-    { id: "tank", label: "Tank" },
+    ...(builds || []).map((b: any, i: number) => ({
+      id: `alt-${i}`,
+      label: `Build ${i + 2}`,
+    })),
   ];
 
   return (
@@ -568,8 +636,32 @@ function RuneBookmarkTabs({
               </>
             ) : (
               <>
-                <PlaceholderSwatch label="R" size="xs" shape="circle" title="Rune" dimmed />
-                <PlaceholderSwatch label="I" size="xs" title="Item" dimmed />
+                <PlaceholderSwatch
+                  label={String(builds?.[Number(tab.id.replace("alt-", ""))]?.keystone ?? "R")}
+                  size="xs"
+                  shape="circle"
+                  src={
+                    (() => {
+                      const kp = runes?.find(
+                        (r: any) => String(r.id) === String(builds?.[Number(tab.id.replace("alt-", ""))]?.keystone)
+                      )?.icon_path;
+                      return kp ? getRuneIconUrl(kp) : undefined;
+                    })()
+                  }
+                  title="Keystone"
+                />
+                <PlaceholderSwatch
+                  label="I"
+                  size="xs"
+                  src={
+                    builds?.[Number(tab.id.replace("alt-", ""))]?.item_build?.[0]
+                      ? `https://ddragon.leagueoflegends.com/cdn/${patch || "14.1"}/img/item/${
+                          builds[Number(tab.id.replace("alt-", ""))].item_build[0]
+                        }.png`
+                      : undefined
+                  }
+                  title="First item"
+                />
               </>
             )}
           </button>
@@ -605,28 +697,69 @@ export default function ChampionBuildPage() {
   const [summonerSpells, setSummonerSpells] = useState<SpellRef[]>([]);
   const [activeRuneTab, setActiveRuneTab] = useState("recommended");
 
-  const data = useMemo(() => getMockBuild(champion, role, rankId), [champion, role, rankId]);
+  const [buildData, setBuildData] = useState<BuildData | null>(null);
+  const [selectedBuildIndex, setSelectedBuildIndex] = useState(0);
+  const [matchupQuery, setMatchupQuery] = useState("");
+  const [matchupResult, setMatchupResult] = useState<any>(null);
+  const [matchupSuggestions, setMatchupSuggestions] = useState<{ id: number; name: string }[]>([]);
+  useEffect(() => {
+    if (!matchupQuery.trim()) { setMatchupSuggestions([]); setMatchupResult(null); return; }
+    const q = matchupQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const exactMatch = Object.values(CHAMPION_ID_TO_NAME).some(
+      (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '') === q
+    );
+    if (exactMatch) { setMatchupSuggestions([]); } else {
+      const suggestions = Object.entries(CHAMPION_ID_TO_NAME)
+        .filter(([, name]) => name.toLowerCase().replace(/[^a-z0-9]/g, '').includes(q))
+        .slice(0, 8)
+        .map(([id, name]) => ({ id: parseInt(id, 10), name }));
+      setMatchupSuggestions(suggestions);
+    }
+    if (!buildData) return;
+    const id = getChampionIdByName(matchupQuery.trim());
+    if (!id) { setMatchupResult(null); return; }
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/lol/champions/${getChampionIdByName(champion)}/matchups?patch=14.1&queue=420&tier=ALL&role=${role === "top" ? "TOP" : role === "jungle" ? "JUNGLE" : role === "mid" ? "MIDDLE" : role === "adc" ? "ADC" : "SUPPORT"}`);
+        if (!res.ok) { setMatchupResult(null); return; }
+        const data = await res.json();
+        const m = (Array.isArray(data) ? data : []).find((x: any) => x.enemy_champion_id === id);
+        setMatchupResult(m || null);
+      } catch {
+        setMatchupResult(null);
+      }
+    };
+    load();
+  }, [matchupQuery, buildData, champion, role]);
+
+  useEffect(() => {
+    const loadBuild = async () => {
+      try {
+        const championId = getChampionIdByName(champion);
+        if (!championId) throw new Error(`Unknown champion: ${champion}`);
+        const versionsRes = await fetch('https://ddragon.leagueoflegends.com/api/versions.json');
+        const versions = versionsRes.ok ? await versionsRes.json() : [];
+        const patch = versions[0] || '14.1';
+        const data = await fetchBuildData(championId, role, patch);
+        setBuildData(data);
+      } catch (e) {
+        console.error("Failed to load build data:", e);
+      }
+    };
+    loadBuild();
+  }, [champion, role]);
 
   useEffect(() => {
     const loadRunes = async () => {
       try {
-        const [runesRes, treesRes, spell4Res, spell14Res] = await Promise.all([
+        const [runesRes, treesRes] = await Promise.all([
           fetch("/api/runes"),
           fetch("/api/trees"),
-          fetch("/api/summoner-spells/4"),
-          fetch("/api/summoner-spells/14"),
         ]);
         const runesData = runesRes.ok ? await runesRes.json() : [];
         const treesData = treesRes.ok ? await treesRes.json() : [];
-        const spell4Data = spell4Res.ok ? await spell4Res.json() : null;
-        const spell14Data = spell14Res.ok ? await spell14Res.json() : null;
         setRunes(Array.isArray(runesData) ? runesData : []);
         setTrees(Array.isArray(treesData) ? treesData : []);
-        setSummonerSpells(
-          [spell4Data, spell14Data].filter(
-            (s): s is SpellRef => s !== null && typeof s === "object"
-          )
-        );
         setRunesError(!runesRes.ok || !treesRes.ok);
       } catch {
         setRunes([]);
@@ -638,13 +771,33 @@ export default function ChampionBuildPage() {
     loadRunes();
   }, []);
 
+  useEffect(() => {
+    if (!buildData) return;
+    const spells = buildData.popularRunes?.summoner_spells?.length
+      ? buildData.popularRunes.summoner_spells
+      : (buildData as any)?.summonerSpellIds?.length
+      ? (buildData as any).summonerSpellIds
+      : [4, 14];
+    if (!spells.length) return;
+    const loadSpells = async () => {
+      try {
+        const ress = await Promise.all(spells.map((id: number) => fetch(`/api/summoner-spells/${id}`)));
+        const data = await Promise.all(ress.map((r) => (r.ok ? r.json() : null)));
+        setSummonerSpells(data.filter((s): s is SpellRef => s !== null && typeof s === "object"));
+      } catch {
+        setSummonerSpells([]);
+      }
+    };
+    loadSpells();
+  }, [buildData]);
+
   const treeMap = useMemo(
     () => Object.fromEntries(trees.map((t) => [t.id, t])) as Record<string, RuneTree>,
     [trees]
   );
 
   const buildTreeData = useCallback(
-    (treeId: string, isSecondary = false): {
+    (treeId: string, isSecondary = false, selectedIds: Set<number> = new Set()): {
       tree: string;
       treeIcon?: string;
       keystones: RuneOption[];
@@ -662,9 +815,7 @@ export default function ChampionBuildPage() {
           if (!runeId) continue;
           const rune = runeById[runeId];
           if (!rune) continue;
-          const isSelected = isSecondary
-            ? (rowIdx === 1 && visibleColIdx === 2) || (rowIdx === 2 && visibleColIdx === 2)
-            : visibleColIdx < 1;
+          const isSelected = selectedIds.has(Number(runeId));
           opts.push({
             id: runeId,
             name: rune.name,
@@ -686,44 +837,78 @@ export default function ChampionBuildPage() {
     [treeMap, runes]
   );
 
-  const primaryRunes = useMemo(
-    () => buildTreeData(DOMINATION_TREE_ID, false),
-    [buildTreeData]
-  );
-  const secondaryRunes = useMemo(
-    () => buildTreeData(SORCERY_TREE_ID, true),
-    [buildTreeData]
-  );
-
   const statShards = useMemo(() => {
     const tree = treeMap[STAT_SHARDS_TREE_ID];
     const grid = tree ? slotsToGrid(tree.slots) : [[], [], [], []];
     const runeById = Object.fromEntries(runes.map((r) => [r.id, r]));
 
-    const rows: RuneOption[][] = grid.map((row) => {
+    const rows: RuneOption[][] = grid.map((row, rowIdx) => {
       const opts: RuneOption[] = [];
-      for (const runeId of row) {
-        if (!runeId) continue;
-        const rune = runeById[runeId];
-        if (!rune) continue;
+      let visibleColIdx = 0;
+        const rawShards = buildData?.popularRunes?.stat_shards;
+        const selectedShardIds = (Array.isArray(rawShards) ? rawShards : (typeof rawShards === 'string' ? JSON.parse(rawShards) : [])).map(Number);
+        const rowSelectedId = rowIdx > 0 ? selectedShardIds[rowIdx - 1] : undefined;
+        for (const runeId of row) {
+          if (!runeId) continue;
+          const rune = runeById[runeId];
+          if (!rune) continue;
+          const isSelected = Number(runeId) === rowSelectedId;
         opts.push({
           id: runeId,
           name: rune.name,
-          selected: false,
+          selected: isSelected,
           icon: getRuneIconUrl(rune.icon_path),
         });
+        visibleColIdx++;
       }
       return opts;
     });
 
-    return rows.map((row, rowIdx) => {
-      if (row.length === 0) return row;
-      return row.map((opt, colIdx) => ({
-        ...opt,
-        selected: colIdx === rowIdx || (rowIdx === 3 && colIdx === 2),
-      }));
-    });
-  }, [treeMap, runes]);
+    return rows;
+  }, [treeMap, runes, buildData]);
+
+  const fallbackData: BuildData = {
+    championName: champion,
+    title: "",
+    description: "",
+    patch: "",
+    tier: "",
+    rank: "",
+    winRate: 0,
+    pickRate: 0,
+    banRate: 0,
+    matches: 0,
+    abilities: [],
+    runes: { winRate: 0, matches: 0, primary: { tree: "", keystones: [], rows: [] }, secondary: { tree: "", rows: [] }, shards: [] },
+    summonerSpells: { winRate: 0, matches: 0, spells: [] },
+    skills: { winRate: 0, matches: 0, priority: ["Q", "W", "E"], path: [] },
+    items: { starting: { winRate: 0, matches: 0, items: [], note: "" }, core: { winRate: 0, matches: 0, items: [] }, boots: [], slots: [] },
+    matchups: [],
+    summonerSpellIds: [],
+  };
+
+  const data = buildData || fallbackData;
+
+  const primaryTreeId = data.popularRunes?.primary_tree ? String(data.popularRunes.primary_tree) : DOMINATION_TREE_ID;
+  const secondaryTreeId = data.popularRunes?.secondary_tree ? String(data.popularRunes.secondary_tree) : SORCERY_TREE_ID;
+
+  const primaryRunes = useMemo(
+    () => buildTreeData(primaryTreeId, false, new Set([
+      ...(data.popularRunes?.keystone ? [data.popularRunes.keystone] : []),
+      ...Object.values(typeof data.popularRunes?.primary_selections === 'string' ? JSON.parse(data.popularRunes.primary_selections) : (data.popularRunes?.primary_selections || {})),
+    ].map(Number))),
+    [buildTreeData, primaryTreeId, data.popularRunes]
+  );
+  const secondaryRunes = useMemo(
+    () => {
+      const secondarySelections = typeof data.popularRunes?.secondary_selections === 'string'
+        ? JSON.parse(data.popularRunes.secondary_selections)
+        : (data.popularRunes?.secondary_selections || {});
+      const selectedIds = new Set(Object.values(secondarySelections).map(Number));
+      return buildTreeData(secondaryTreeId, true, selectedIds as any);
+    },
+    [buildTreeData, secondaryTreeId, data.popularRunes]
+  );
 
   const runesState = useMemo(
     () => ({
@@ -737,12 +922,26 @@ export default function ChampionBuildPage() {
   );
 
   const abilityByKey = useMemo(
-    () => Object.fromEntries(data.abilities.map((a) => [a.key, a])) as Record<AbilityKey, Ability>,
+    () =>
+      Object.fromEntries(
+        (data.abilities || []).map((a) => [a.key, a])
+      ) as Record<AbilityKey, Ability>,
     [data.abilities]
   );
 
+  const safeAbility = (key: AbilityKey) =>
+    abilityByKey[key] || ({ key, name: key } as Ability);
+
   const keystone = runesState.primary.keystones.find((k) => k.selected);
   const firstCoreItem = data.items.core.items[0];
+  const altBuild = selectedBuildIndex > 0 ? data.alternativeBuilds?.[selectedBuildIndex - 1] : null;
+  const displayCoreItems = altBuild
+    ? (altBuild.item_build || []).slice(0, 3).map((id: number) => ({
+        name: String(id),
+        icon: `https://ddragon.leagueoflegends.com/cdn/${data.patch}/img/item/${id}.png`,
+      }))
+    : data.items.core.items;
+  const displayKeystoneId = altBuild ? altBuild.keystone : keystone?.id;
   const toughest = data.matchups.filter((m) => m.type === "toughest");
   const easy = data.matchups.filter((m) => m.type === "easy");
 
@@ -753,13 +952,15 @@ export default function ChampionBuildPage() {
     { label: "Leaderboards", href: `/lol/champions/${champion}/leaderboards`, active: false },
   ];
 
+  const displayWinRate = matchupResult ? (matchupResult.win_rate ?? 0) : data.winRate;
+  const displayMatches = matchupResult ? (matchupResult.games ?? 0) : data.matches;
   const stats = [
     { label: "Tier", value: data.tier, color: TIER_COLORS[data.tier] ?? "text-orange-400" },
-    { label: "Win rate", value: `${data.winRate}%`, color: winRateColor(data.winRate) },
-    { label: "Rank", value: data.rank, color: "text-white" },
+    { label: "Win rate", value: `${displayWinRate}%`, color: winRateColor(displayWinRate) },
+    { label: "Role", value: data.rank, color: "text-white" },
     { label: "Pick rate", value: `${data.pickRate}%`, color: "text-white" },
     { label: "Ban rate", value: `${data.banRate}%`, color: "text-white" },
-    { label: "Matches", value: fmt(data.matches), color: "text-white" },
+    { label: "Matches", value: fmt(displayMatches), color: "text-white" },
   ];
 
   return (
@@ -808,7 +1009,7 @@ export default function ChampionBuildPage() {
                 </Link>
                 <span className="text-zinc-700">/</span>
                 <span className="text-zinc-300">{data.championName}</span>
-              </nav>
+            </nav>
 
               <div className="flex items-start gap-5">
                 <div className="rounded-xl ring-1 ring-orange-500/30 shadow-lg shadow-orange-500/10 shrink-0">
@@ -865,6 +1066,12 @@ export default function ChampionBuildPage() {
 
           <div className="py-5 border-b border-zinc-900 flex flex-wrap gap-4 items-center">
             <nav aria-label="Role" className="flex items-center gap-1">
+              <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-white mr-2">
+                <svg className="w-4 h-4 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                </svg>
+                Filters
+              </span>
               {ROLES.map((r) => {
                 const isActive = r.id === role;
                 return (
@@ -898,6 +1105,45 @@ export default function ChampionBuildPage() {
                 </option>
               ))}
             </select>
+
+            <div className="relative">
+            <div className={`flex items-center gap-2 px-3 py-2 bg-zinc-900 rounded-lg text-xs text-zinc-200 focus-within:bg-zinc-800 transition-colors w-40 ${matchupResult ? "border border-orange-500" : "border border-transparent"}`}>
+              {matchupResult && (
+                <img src={getChampionImage(String(matchupResult.enemy_champion_id))} alt="" className="w-5 h-5 rounded" />
+              )}
+              <input
+                type="text"
+                placeholder="vs. Champion..."
+                value={matchupQuery}
+                onChange={(e) => setMatchupQuery(e.target.value)}
+                className="bg-transparent outline-none flex-1 text-zinc-200 placeholder-zinc-500 w-full"
+              />
+              {matchupQuery && (
+                <button
+                  type="button"
+                  onClick={() => { setMatchupQuery(""); setMatchupResult(null); setMatchupSuggestions([]); }}
+                  className="text-orange-500 hover:text-orange-400 transition-colors"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+              {matchupSuggestions.length > 0 && matchupQuery.trim() && (
+                <div className="absolute top-full left-0 mt-1 bg-zinc-900 border border-zinc-700 rounded-lg overflow-hidden z-50 w-48">
+                  {matchupSuggestions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => { setMatchupQuery(s.name); setMatchupSuggestions([]); }}
+                      className="flex items-center gap-2 w-full px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 transition-colors"
+                    >
+                      <img src={getChampionImage(String(s.id))} alt={s.name} className="w-5 h-5 rounded" />
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="mt-6 grid grid-cols-3 md:grid-cols-6 gap-px bg-zinc-800/60 border border-zinc-800/60 rounded-xl overflow-hidden">
@@ -913,15 +1159,21 @@ export default function ChampionBuildPage() {
             <div className="grid grid-cols-1 xl:grid-cols-[2fr_1fr] gap-5 items-start">
               <div className="flex flex-col">
                 <RuneBookmarkTabs
-                  activeTab={activeRuneTab}
-                  onTabChange={setActiveRuneTab}
+                  activeTab={selectedBuildIndex === 0 ? "recommended" : `alt-${selectedBuildIndex - 1}`}
+                  onTabChange={(id) => {
+                    if (id === "recommended") setSelectedBuildIndex(0);
+                    else setSelectedBuildIndex(Number(id.replace("alt-", "")) + 1);
+                  }}
                   keystone={keystone}
                   firstItem={firstCoreItem}
+                  builds={data.alternativeBuilds}
+                  patch={data.patch}
+                  runes={runes}
                 />
                 <SectionCard
                   title={`${data.championName} Runes`}
                   subtitle={`${data.championName} ${roleLabel} Build`}
-                  aside={<WinStat winRate={runesState.winRate} matches={runesState.matches} />}
+                  aside={<WinStat winRate={matchupResult ? (matchupResult.win_rate ?? 0) : runesState.winRate} matches={matchupResult ? (matchupResult.games ?? 0) : runesState.matches} />}
                   className="rounded-tl-none relative z-10"
                 >
                   {runesError && (
@@ -1037,7 +1289,7 @@ export default function ChampionBuildPage() {
                   <div className="flex items-center gap-2">
                     {data.skills.priority.map((key, i) => (
                       <div key={key} className="flex items-center gap-2">
-                        <AbilityIcon ability={abilityByKey[key]} />
+                        <AbilityIcon ability={safeAbility(key)} />
                         {i < data.skills.priority.length - 1 && (
                           <ChevronRight className="w-4 h-4 text-zinc-700" />
                         )}
@@ -1055,7 +1307,7 @@ export default function ChampionBuildPage() {
                     <div className="min-w-[460px] flex flex-col gap-1.5">
                       {data.skills.path.map((row) => (
                         <div key={row.key} className="flex items-center gap-2">
-                          <AbilityIcon ability={abilityByKey[row.key]} size="sm" />
+                          <AbilityIcon ability={safeAbility(row.key)} size="sm" />
                           <div className="flex-1 grid grid-cols-[repeat(18,minmax(0,1fr))] gap-1">
                             {Array.from({ length: 18 }, (_, i) => i + 1).map((lvl) => {
                               const on = row.levels.includes(lvl);
@@ -1104,10 +1356,10 @@ export default function ChampionBuildPage() {
                       statBelow
                     >
                       <div className="flex items-center gap-1.5">
-                        {data.items.core.items.map((it, i) => (
-                          <div key={it.name} className="flex items-center gap-1.5">
+                        {displayCoreItems.map((it: any, i: number) => (
+                          <div key={it.name ?? i} className="flex items-center gap-1.5">
                             <ItemIcon item={it} />
-                            {i < data.items.core.items.length - 1 && (
+                            {i < displayCoreItems.length - 1 && (
                               <ArrowRight className="w-3 h-3 text-zinc-700 shrink-0" />
                             )}
                           </div>
@@ -1118,9 +1370,9 @@ export default function ChampionBuildPage() {
 
                   <Divider />
 
-                  <div className="flex-1 flex justify-center">
+                  <div className="flex justify-center">
                     <ItemColumn label="Boots">
-                      <div className="flex flex-col gap-3 w-full">
+                      <div className="flex items-center gap-2">
                         {data.items.boots.map((c) => (
                           <ItemChoiceCell key={c.item.name} choice={c} />
                         ))}

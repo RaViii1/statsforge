@@ -5,7 +5,7 @@ import { Match } from "@/app/types/lolInterfaces";
 import { MatchCard } from "./MatchCard";
 import { useEffect, useMemo, useState } from "react";
 import { determineRole, getChampionImage, getQueueName, getRoleIcon } from "@/lib/lol/lolfunctions";
-import { getChampionIdByName } from "@/lib/champion-data";
+import { getChampionIdByName, getChampionNameById } from "@/lib/champion-data";
 import { Augment } from "@/lib/arena-augments";
 import { Item } from "@/lib/items";
 import { SummonerSpell, getSummonerSpellRecordById } from "@/lib/summoner-spell";
@@ -155,7 +155,8 @@ export function MatchHistoryTab({
       const player = match.info.participants.find(p => p.puuid === summonerPuuid);
       if (!player) return;
       
-      const key = player.championName;
+      const championName = player.championName || getChampionNameById(player.championId);
+      const key = championName;
       const existing = champMap.get(key);
       
       const role = determineRole(player as any, match.info.queueId);
@@ -166,16 +167,16 @@ export function MatchHistoryTab({
         existing.kills += player.kills;
         existing.deaths += player.deaths;
         existing.assists += player.assists;
-        if (role) { // Only add role if it's not null
+        if (role) {
           existing.roles.set(role, (existing.roles.get(role) || 0) + 1);
         }
       } else {
         const rolesMap = new Map<string, number>();
-        if (role) { // Only add role if it's not null
+        if (role) {
           rolesMap.set(role, 1);
         }
         champMap.set(key, {
-          championName: player.championName,
+          championName: championName,
           championId: player.championId,
           games: 1,
           wins: player.win ? 1 : 0,
@@ -204,7 +205,10 @@ export function MatchHistoryTab({
     const champs = new Set<string>();
     matches.forEach(match => {
       const player = match.info.participants.find(p => p.puuid === summonerPuuid);
-      if (player) champs.add(player.championName);
+      if (player) {
+        const championName = player.championName || getChampionNameById(player.championId);
+        champs.add(championName);
+      }
     });
     return Array.from(champs).sort();
   }, [matches, summonerPuuid]);

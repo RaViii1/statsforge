@@ -51,6 +51,7 @@ const navSections: NavSection[] = [
       { label: "Arena Augments", href: "/admin/augments", icon: Sparkles },
       { label: "Champions", href: "/admin/champions-lol", icon: Swords },
       { label: "Spells", href: "/admin/summoner-spells", icon: Zap },
+      { label: "Stats", href: "/admin/lol-stats", icon: BarChart3 },
     ],
   },
   {

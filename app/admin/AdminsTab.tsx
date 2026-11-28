@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from "react";
-import { LayoutDashboard, Users, User, Shield, ShieldAlert, ShieldCheck, Crown, CheckCircle2 } from "lucide-react";
+import { LayoutDashboard, Users, User, Shield, ShieldAlert, ShieldCheck, Crown, CheckCircle2, Activity } from "lucide-react";
 
 interface AdminTabsProps {
   overviewContent: React.ReactNode;
